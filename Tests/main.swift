@@ -5,8 +5,8 @@
 ///
 /// Each check pins a behaviour whose failure the user would see: a microphone that lies or
 /// cannot be unmuted, a CPU or network reading that jumps after a counter wraps, a ping
-/// answered by someone else's reply, a menu that announces rows it does not hold, an update
-/// offered forever, or the user's own key remaps lost. Prints every failure and exits non-zero
+/// answered by someone else's reply, a menu that announces rows it does not hold, or the user's
+/// own key remaps lost. Prints every failure and exits non-zero
 /// when there is one.
 import Foundation
 
@@ -131,12 +131,8 @@ results.expect(samples.count == 1 && safari?.delta == Traffic(received: 10, sent
 let traffic = groupTraffic(samples[0], namesById: [100: "Safari Networking", 200: "Mail"])
 results.expect(traffic.count == 1 && traffic.first?.name == "Safari Networking", "names come from ps by id, and silent processes are dropped")
 
-// MARK: Versions and formats
+// MARK: Formats
 
-results.expect(isNewer("0.10.0", than: "0.9.1") && !isNewer("0.2.0", than: "0.2.0") && isNewer("1.0", than: "0.9.9") && !isNewer("0.2", than: "0.2.0"),
-               "versions compare numerically, part by part")
-results.expect(isReleaseVersion("0.2.0") && isReleaseVersion("10") && !isReleaseVersion("v0.2.0") && !isReleaseVersion("0.2.0-beta")
-               && !isReleaseVersion("") && !isReleaseVersion("1..2") && !isReleaseVersion("../x"), "only dotted numbers are release versions")
 results.expect(formatRate(999.6) == "1.0 KB/s" && formatRate(99_960) == "100 KB/s" && formatRate(12_345) == "12.3 KB/s" && formatRate(-5) == "0 B/s",
                "rates never exceed three digits and never go negative")
 results.expect(WIDEST_RATE_TEXTS.contains("99.9 MB/s") && WIDEST_RATE_TEXTS.contains("999 GB/s"), "the widest rate texts cover every unit")
@@ -161,31 +157,36 @@ let capsLockToEscape = KeyMapping(source: 30_064_771_129, destination: 30_064_77
 let parsed = parseKeyMappings(hidutilOutput)
 results.expect(parsed == [capsLockToEscape, SPECIAL_KEY_REMAPS[0]], "hidutil's listing is read")
 results.expect(parseKeyMappings("(null)\n") == [], "an unset mapping is empty")
+let hidutilTable = """
+    RegistryID  Key                   Value
+    100000928   UserKeyMapping   (null)
+    100000895   UserKeyMapping   (
+            {
+            HIDKeyboardModifierMappingDst = 30064771113;
+            HIDKeyboardModifierMappingSrc = 30064771129;
+        }
+    )
+    1000008d2   UserKeyMapping   (
+            {
+            HIDKeyboardModifierMappingDst = 30064771113;
+            HIDKeyboardModifierMappingSrc = 30064771129;
+        },
+            {
+            HIDKeyboardModifierMappingDst = 30064771134;
+            HIDKeyboardModifierMappingSrc = 51539607759;
+        }
+    )
+    """
+results.expect(parseKeyMappings(hidutilTable) == [capsLockToEscape, SPECIAL_KEY_REMAPS[0]], "the per-service table of macOS 27 is read, each entry once")
+results.expect(parseKeyMappings("RegistryID  Key                   Value\n100000928   UserKeyMapping   (null)\n100000895   UserKeyMapping   (null)\n") == [],
+               "a table of unset services is empty, so the remap is applied")
+results.expect(parseKeyMappings("RegistryID  Key                   Value\n100000928   UserKeyMapping   garbage\n") == nil, "a table with an unreadable value is refused")
 results.expect(parseKeyMappings("(\n)\n") == [], "an emptied mapping is empty")
 results.expect(parseKeyMappings("something unexpected") == nil, "an unreadable listing is refused, so nothing is overwritten")
 results.expect(mergingRemaps(SPECIAL_KEY_REMAPS, into: parsed ?? []) == [capsLockToEscape] + SPECIAL_KEY_REMAPS, "merging keeps the user's entries once and adds capybar's")
 results.expect(removingRemaps(SPECIAL_KEY_REMAPS, from: [capsLockToEscape] + SPECIAL_KEY_REMAPS) == [capsLockToEscape], "removing leaves the user's entries")
 results.expect(keyMappingArgument([capsLockToEscape]) == "{\"UserKeyMapping\":[{\"HIDKeyboardModifierMappingSrc\":30064771129,\"HIDKeyboardModifierMappingDst\":30064771113}]}",
                "the mapping is written in the JSON hidutil takes")
-
-// MARK: Claude Code
-
-let processes = "ttys001  -zsh\nttys004  /Users/someone/.local/bin/claude\nttys005  notclaude\n??       claude\n"
-results.expect(claudeCodeTerminal(among: ["/dev/ttys005", "/dev/ttys001", "/dev/ttys004"], processes: processes, processName: "claude") == "/dev/ttys004",
-               "the session running an executable named claude is found, not one merely ending in it")
-results.expect(claudeCodeTerminal(among: ["/dev/ttys001"], processes: processes, processName: "claude") == nil, "no session runs it")
-results.expect(appleScriptStringLiteral("say \"hi\" \\ bye") == "\"say \\\"hi\\\" \\\\ bye\"", "commands are escaped for AppleScript")
-
-// MARK: Call video
-// Holding the microphone key must press the shortcut in the call that holds the microphone: a
-// call in Chrome is captured by a helper process, and a lookalike identifier is someone else.
-
-results.expect(callApplication(capturing: ["com.apple.CoreSpeech", "com.google.Chrome.helper"], among: CALL_APPLICATIONS)?.bundleIdentifier == "com.google.Chrome",
-               "a browser helper capturing audio counts as the browser")
-results.expect(callApplication(capturing: ["com.google.Chrome", "us.zoom.xos"], among: CALL_APPLICATIONS)?.bundleIdentifier == "us.zoom.xos",
-               "a dedicated call application wins over a browser")
-results.expect(callApplication(capturing: ["com.google.Chromeless", "net.whatsapp.WhatsApp"], among: CALL_APPLICATIONS) == nil,
-               "a lookalike identifier or an unknown application is no call")
 
 print("\(results.checks - results.failures) of \(results.checks) checks passed")
 exit(results.failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE)

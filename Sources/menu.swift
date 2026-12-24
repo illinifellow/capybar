@@ -345,11 +345,9 @@ private final class MenuRowView: NSView {
     }
 }
 
-/// Appends Quit, after a separator when the menu holds anything else, and above it the update
-/// entry while a newer release exists.
+/// Appends Quit, after a separator when the menu holds anything else.
 /// @param menu Target menu.
 @MainActor func appendQuit(to menu: NSMenu) {
     if menu.numberOfItems > 0 { menu.addItem(.separator()) }
-    if let update = Updater.makeMenuItem() { menu.addItem(update) }
     menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 }

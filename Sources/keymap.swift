@@ -1,6 +1,6 @@
-/// The keyboard's microphone and moon keys remapped to F5 and F6 through `hidutil`'s user key
-/// mapping (Apple TN2450), so macOS keeps Dictation and Focus off them and capybar's hotkeys
-/// receive them. The two entries are merged into whatever mapping the user already keeps and
+/// The keyboard's microphone key remapped to F5 through `hidutil`'s user key mapping (Apple
+/// TN2450), so macOS keeps Dictation off it and capybar's microphone hotkey receives it. The
+/// entry is merged into whatever mapping the user already keeps and
 /// taken out again on Quit, logout and uninstall; a mapping capybar cannot read is left alone.
 import Foundation
 
@@ -10,6 +10,8 @@ private let SOURCE_FIELD = "HIDKeyboardModifierMappingSrc"
 private let DESTINATION_FIELD = "HIDKeyboardModifierMappingDst"
 /// What `hidutil property --get` prints for a property that is not set.
 private let UNSET_PROPERTY_OUTPUT = "(null)"
+/// The first word of `hidutil property --get` when it prints one row per HID service.
+private let TABLE_HEADER = "RegistryID"
 
 /// One entry of the user key mapping: a HID usage (page << 32 | usage) and what it becomes.
 struct KeyMapping: Equatable, Sendable {
@@ -17,19 +19,43 @@ struct KeyMapping: Equatable, Sendable {
     var destination: UInt64
 }
 
-/// capybar's entries: the microphone key (consumer page 0x0C, usage 0xCF, dictation) to F5
-/// (keyboard page 0x07, usage 0x3E) and the moon key (generic desktop page 0x01, usage 0x9B,
-/// do not disturb) to F6 (usage 0x3F).
+/// capybar's entry: the microphone key (consumer page 0x0C, usage 0xCF, dictation) to F5
+/// (keyboard page 0x07, usage 0x3E).
 let SPECIAL_KEY_REMAPS = [
     KeyMapping(source: 0xC_0000_00CF, destination: 0x7_0000_003E),
-    KeyMapping(source: 0x1_0000_009B, destination: 0x7_0000_003F),
 ]
 
-/// Reads the user key mapping as `hidutil property --get UserKeyMapping` prints it (an OpenStep
-/// property list, or "(null)" when unset).
-/// @param output The command's output. @returns The entries; nil when the output cannot be read.
+/// Reads the user key mapping as `hidutil property --get UserKeyMapping` prints it: one value
+/// (an OpenStep property list, or "(null)" when unset), or, on macOS 27 and later, a table
+/// headed TABLE_HEADER with one row per HID service whose value may run over several lines.
+/// Every service's entries are merged, each once, in the order first seen.
+/// @param output The command's output. @returns The entries; nil when any value cannot be read.
 func parseKeyMappings(_ output: String) -> [KeyMapping]? {
     let text = output.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard text.hasPrefix(TABLE_HEADER) else { return parseKeyMappingValue(text) }
+    var values: [String] = []
+    for line in text.split(separator: "\n", omittingEmptySubsequences: false).dropFirst() {
+        let fields = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
+        if fields.count == 3, fields[1] == USER_KEY_MAPPING, fields[0].allSatisfy(\.isHexDigit) {
+            values.append(String(fields[2]))
+        } else if !values.isEmpty {
+            values[values.count - 1] += "\n" + line
+        } else {
+            return nil
+        }
+    }
+    var merged: [KeyMapping] = []
+    for value in values {
+        guard let mappings = parseKeyMappingValue(value) else { return nil }
+        merged += mappings.filter { !merged.contains($0) }
+    }
+    return merged
+}
+
+/// Reads one value of the user key mapping: an OpenStep property list, or "(null)" when unset.
+/// @param value The value's text. @returns The entries; nil when the text cannot be read.
+private func parseKeyMappingValue(_ value: String) -> [KeyMapping]? {
+    let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
     if text == UNSET_PROPERTY_OUTPUT { return [] }
     guard let data = text.data(using: .utf8),
           let entries = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [[String: Any]] else { return nil }

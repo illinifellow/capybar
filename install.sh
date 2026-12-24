@@ -1,17 +1,12 @@
 #!/bin/bash
 # Builds capybar into ~/.local/bin and registers it as a launchd agent that starts at login
 # and restarts if it crashes (Quit stays quit until the next login). Run again after every
-# change to rebuild and restart. capybar's updater runs a release's own copy of this script.
-#
-# Usage: install.sh [version]
-#   version  refuse to install unless the build reports exactly this version (the updater
-#            always passes the release it downloaded)
+# change to rebuild and restart.
 #
 # The build goes to a temporary file beside the binary and replaces it only once it is built,
 # signed and checked, so a failure leaves the installed capybar as it was.
 set -euo pipefail
 root="$(cd "$(dirname "$0")" && pwd)"
-expected_version="${1:-}"
 label="com.illinifellow.capybar"
 binary="$HOME/.local/bin/capybar"
 plist="$HOME/Library/LaunchAgents/$label.plist"
@@ -21,18 +16,14 @@ built="$(mktemp "$(dirname "$binary")/.capybar-build.XXXXXX")"
 staged_plist="$(mktemp "$(dirname "$plist")/.$label.XXXXXX")"
 trap 'rm -f "$built" "$staged_plist"' EXIT
 swiftc -O "$root"/Sources/*.swift -o "$built"
-# macOS keeps privacy permissions (Screen Recording, Automation) only while the signature
-# stays the same; an ad-hoc signature changes on every build. A code-signing identity named
-# "capybar local signing" in the keychain, if present, gives every build the same one.
+# macOS keeps privacy permissions only while the signature stays the same; an ad-hoc signature
+# changes on every build. A code-signing identity named "capybar local signing" in the
+# keychain, if present, gives every build the same one.
 identity="$(security find-identity -v -p codesigning | awk -v name="\"$signing_identity_name\"" 'index($0, name) {print $2; exit}')"
 if [ -n "$identity" ]; then
   codesign --force --sign "$identity" --identifier "$label" "$built"
 fi
 version="$("$built" --version)"
-if [ -n "$expected_version" ] && [ "$version" != "$expected_version" ]; then
-  echo "the source of $expected_version builds capybar $version; not installed" >&2
-  exit 1
-fi
 cat > "$staged_plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
