@@ -84,8 +84,10 @@ enum BarPosition: Int, CaseIterable {
 
     /// Hands a press on the item to the segment under the pointer; a press between segments goes to the nearest.
     @objc private func pressed(_ sender: NSStatusBarButton) {
-        guard let event = NSApp.currentEvent else { return }
-        let x = sender.convert(event.locationInWindow, from: nil).x
+        guard let window = sender.window else { return }
+        // The pointer on screen, not the event's location: the event may belong to another window.
+        let x = sender.convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil).x
+        sender.isHighlighted = false
         let target = segments.first { $0.frame.minX - SEGMENT_SPACING / 2 <= x && x < $0.frame.maxX + SEGMENT_SPACING / 2 }
             ?? segments.min { abs($0.frame.midX - x) < abs($1.frame.midX - x) }
         target?.press()
