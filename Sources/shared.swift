@@ -1,4 +1,4 @@
-/// Helpers shared by the menu bar items: the Quit menu, timers that keep firing while a menu
+/// Helpers shared by the menu bar items: timers that keep firing while a menu
 /// is open, the menu bar's label colour, the two stacked lines image and global hotkeys.
 import AppKit
 import Carbon
@@ -9,14 +9,6 @@ private let TOP_LINE_BASELINE: CGFloat = 10.5
 private let BOTTOM_LINE_BASELINE: CGFloat = 0.5
 /// The four-character signature of capybar's hotkeys ("CAPY").
 private let HOTKEY_SIGNATURE = OSType(0x43415059)
-
-/// Builds an item menu holding only Quit (quits all items).
-/// @returns The menu.
-@MainActor func makeQuitMenu() -> NSMenu {
-    let menu = NSMenu()
-    appendQuit(to: menu)
-    return menu
-}
 
 /// Schedules a repeating timer on the main run loop in the common modes, so it keeps firing
 /// while a menu is open (menus track events in a mode a default timer never fires in).

@@ -1,6 +1,6 @@
 /// The one menu bar item that holds every instrument side by side, so no other program's icon
-/// can stand between them. Each instrument is a segment with its own image, tooltip and menu;
-/// a press on a segment opens its menu beneath it, as a status item of its own would.
+/// can stand between them. Each instrument is a segment with its own image and tooltip; a press
+/// on a segment opens its menu beneath it, as a status item of its own would, or runs its action.
 import AppKit
 
 /// Space left and right of a segment's image, as a status item leaves around its own.
@@ -20,11 +20,13 @@ enum BarPosition: Int, CaseIterable {
     case claude, system, network, ping, microphone
 }
 
-/// One instrument's place in the bar: shows its image and opens its menu on a press.
+/// One instrument's place in the bar: shows its image and, on a press, opens its menu or runs its action.
 @MainActor final class BarSegment: NSButton {
     fileprivate let position: BarPosition
-    /// The menu a press opens; nil leaves the segment inert.
+    /// The menu a press opens.
     var segmentMenu: NSMenu?
+    /// What a press does instead, when the segment has no menu.
+    var onPress: (@MainActor () -> Void)?
     /// Called after the image changed, so the bar can lay its segments out again.
     fileprivate var onImageChange: (() -> Void)?
 
@@ -46,9 +48,10 @@ enum BarPosition: Int, CaseIterable {
         didSet { onImageChange?() }
     }
 
-    /// Opens the segment's menu right below the menu bar, the segment highlighted while it is open.
+    /// Opens the segment's menu right below the menu bar, the segment highlighted while it is
+    /// open; without a menu runs `onPress`.
     override func mouseDown(with event: NSEvent) {
-        guard let segmentMenu else { return }
+        guard let segmentMenu else { return onPress?() ?? () }
         layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
         // The window's origin is the menu bar's lower edge; the menu hangs from there.
         let lowerEdge = convert(NSPoint.zero, from: nil).y
@@ -108,9 +111,9 @@ enum BarPosition: Int, CaseIterable {
 @MainActor private var bar: Bar?
 
 /// Adds an instrument to the bar at its place.
-/// @param position Where it stands. @param menu What a press opens.
+/// @param position Where it stands. @param menu What a press opens; nil when the instrument sets `onPress` instead.
 /// @returns The segment, which the instrument draws on.
-@MainActor func addBarSegment(_ position: BarPosition, menu: NSMenu) -> BarSegment {
+@MainActor func addBarSegment(_ position: BarPosition, menu: NSMenu?) -> BarSegment {
     let shared = bar ?? Bar()
     bar = shared
     let segment = BarSegment(position: position, menu: menu)

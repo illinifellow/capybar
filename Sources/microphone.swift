@@ -267,10 +267,10 @@ private func deviceName(_ device: AudioDeviceID) -> String {
 
 @MainActor private var microphoneGuard: MicrophoneGuard?
 
-/// Adds the microphone item, mutes the microphone (again on every wake from sleep, and on
+/// Adds the microphone item, which toggles the microphone on a click, mutes the microphone (again on every wake from sleep, and on
 /// unlock unless a call holds it), and registers F5, which toggles it.
 @MainActor func startMicrophone() {
-    let item = addBarSegment(.microphone, menu: makeQuitMenu())
+    let item = addBarSegment(.microphone, menu: nil)
     let guardian = MicrophoneGuard(item: item)
     microphoneGuard = guardian
     let workspace = NSWorkspace.shared.notificationCenter
@@ -283,5 +283,6 @@ private func deviceName(_ device: AudioDeviceID) -> String {
     DistributedNotificationCenter.default().addObserver(forName: SCREEN_UNLOCKED_NOTIFICATION, object: nil, queue: .main) { _ in
         MainActor.assumeIsolated { guardian.muteUnlessInUse() }
     }
+    item.onPress = { guardian.toggle() }
     registerGlobalHotkey(.microphone, keyCode: MICROPHONE_KEY_CODE, modifiers: 0) { guardian.toggle() }
 }

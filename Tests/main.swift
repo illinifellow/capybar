@@ -190,22 +190,55 @@ results.expect(keyMappingArgument([capsLockToEscape]) == "{\"UserKeyMapping\":[{
 
 // MARK: Claude
 
-let usageBody = Data(#"{"five_hour":null,"seven_day":{"utilization":55.0,"resets_at":"2026-12-27T21:00:00+00:00"}}"#.utf8)
-results.expect(formatWeeklyLeft(parseWeeklyUsedPercent(usageBody)) == "45%", "the upper line shows the share of the weekly limit left")
-results.expect(parseWeeklyUsedPercent(Data(#"{"error":"rate limited"}"#.utf8)) == nil, "an answer without seven_day is refused, so the last reading stays")
+let berlin = TimeZone(identifier: "Europe/Berlin")!
+let usageBody = Data(#"""
+    {"five_hour":null,"seven_day":{"utilization":55.0,"utilization_precise":54.8,"resets_at":"2026-12-27T21:00:00+00:00"},
+     "limits":[{"kind":"weekly_all","percent":55},{"kind":"weekly_scoped","percent":6,"percent_precise":5.6,"scope":{"model":{"display_name":"Fable"}}}],
+     "seven_day_breakdown":{"window_started_at":"2026-12-20T21:00:00.123+00:00","rows":[{"display_name":"Claude Code","percent_of_limit":55},{"display_name":"Chats","percent_of_limit":0}]}}
+    """#.utf8)
+let limits = parseClaudeLimits(usageBody)
+results.expect(formatWeeklyLeft(limits?.weekUsed) == "45%", "the upper line shows the share of the weekly limit left, from the precise figure")
+results.expect(limits?.scoped == [NamedShare(name: "Fable", percent: 5.6)] && limits?.breakdown.map(\.name) == ["Claude Code", "Chats"],
+               "scoped weekly limits and where the week went are read")
+let limitRows = claudeLimitRows(limits, timeZone: berlin)
+results.expect(limitRows.map(\.label) == ["Week used", "Week left", "Resets", "Week began", "Fable week", "   Claude Code", "   Chats"]
+               && limitRows[2].value == "Sun 27 Dec, 22:00" && limitRows[3].value == "Sun 20 Dec, 22:00" && limitRows[1].value == "45.2%",
+               "the limit rows tell the week, its reset and start in local time, the scoped limit and the breakdown")
+results.expect(parseClaudeLimits(Data(#"{"error":"rate limited"}"#.utf8)) == nil, "an answer without seven_day is refused, so the last reading stays")
 results.expect(formatWeeklyLeft(nil) == "--%" && formatWeeklyLeft(104) == "0%", "dashes before the first reading, never a negative share")
 results.expect(weeklyLeftHue(0) == 120.0 / 360 && weeklyLeftHue(100) == 0 && abs(weeklyLeftHue(50) - 60.0 / 360) < 1e-9,
                "the colour runs from green at 100% left to red at 0%, yellow halfway")
+let transcriptHead = """
+    {"type":"custom-title","customTitle":"Old"}
+    {"type":"user","timestamp":"2026-12-25T15:00:00Z","cwd":"/tmp/work","message":{"content":"Find the leak\\nin detail"}}
+    """
 let transcriptTail = """
     ial line cut by the tail read
-    {"type":"assistant","message":{"usage":{"input_tokens":2,"cache_creation_input_tokens":1793,"cache_read_input_tokens":254436,"output_tokens":1370}}}
+    {"type":"custom-title","customTitle":"Leak hunt"}
+    {"type":"assistant","cwd":"/tmp/work","sessionId":"abc","timestamp":"2026-12-25T15:30:00Z","message":{"model":"claude-opus-5-5","content":[{"type":"tool_use","name":"Bash","input":{"command":"ls","description":"List files"}}],"usage":{"input_tokens":2,"cache_creation_input_tokens":1793,"cache_read_input_tokens":254436,"output_tokens":1370}}}
     {"type":"user","message":{"content":"next"}}
-    {"type":"assistant","message":{"model":"<synthetic>","usage":{"input_tokens":0,"output_tokens":0}}}
+    {"type":"assistant","message":{"model":"<synthetic>","content":[],"usage":{"input_tokens":0,"output_tokens":0}}}
     """
-results.expect(contextTokens(fromTranscriptTail: transcriptTail) == 257_601, "context is the last real assistant turn's input, cache and output tokens summed")
-results.expect(contextTokens(fromTranscriptTail: "{\"type\":\"user\"}") == nil, "a tail without an assistant turn gives no count")
+results.expect(lastSessionTurn(fromTranscriptTail: transcriptTail)?.contextTokens == 257_601, "context is the last real assistant turn's input, cache and output tokens summed")
+results.expect(lastSessionTurn(fromTranscriptTail: "{\"type\":\"user\"}") == nil, "a tail without an assistant turn gives no count")
 results.expect(formatContextLine(257_601) == "258K" && formatContextLine(1_234_567) == "1.2M" && formatContextLine(950) == "950" && formatContextLine(nil) == "--",
                "the lower line rounds to K or M and shows dashes when unknown")
+let now = ISO8601DateFormatter().date(from: "2026-12-25T15:30:10Z")!
+let session = describeAgent(head: transcriptHead, tail: transcriptTail, modified: now.addingTimeInterval(-10), isSubagent: false)
+results.expect(session.title == "Leak hunt" && session.folder == "/tmp/work" && session.lastAction == "Bash: List files",
+               "a session is named by its newest title and described by its last tool call and its purpose")
+let sessionRows = agentRows(session, now: now, timeZone: berlin)
+results.expect(sessionRows.first?.value == "working" && sessionRows.contains { $0.value == "30 min, since Fri 25 Dec, 16:00" },
+               "an agent written to seconds ago is working, and its running time counts from its first entry")
+let subagent = describeAgent(head: transcriptHead, tail: transcriptTail, modified: now.addingTimeInterval(-300), isSubagent: true)
+results.expect(subagent.title == "Find the leak" && agentRows(subagent, now: now).first?.label == "↳ Find the leak" && agentRows(subagent, now: now).first?.value == "waiting 5 min",
+               "a subagent is named by the first line of its task and marked beneath its session")
+results.expect(formatSpan(45) == "45 s" && formatSpan(3900) == "1 h 5 min" && formatSpan(180_000) == "2 d 2 h", "spans read in their largest units")
+let others = parseOtherAgents("  101 01:02:03 codex\n  102 00:10 zsh\n  103 3-04:00:00 grok\n")
+results.expect(others.map(\.name) == ["codex", "grok"] && others[0].elapsed == "01:02:03", "only agent programs are listed, with their elapsed time")
+results.expect(readableTier("default_claude_max_20x") == "Max 20x", "the tier reads as the plan's name")
+results.expect(claudeAccountRows(["displayName": "ivan", "planDisplayName": "Ultra", "organizationRole": "admin"]).map(\.label) == ["Name", "Plan", "Role"],
+               "the account shows what the profile holds and leaves out what it lacks")
 
 print("\(results.checks - results.failures) of \(results.checks) checks passed")
 exit(results.failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE)
