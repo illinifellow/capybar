@@ -188,5 +188,25 @@ results.expect(removingRemaps(SPECIAL_KEY_REMAPS, from: [capsLockToEscape] + SPE
 results.expect(keyMappingArgument([capsLockToEscape]) == "{\"UserKeyMapping\":[{\"HIDKeyboardModifierMappingSrc\":30064771129,\"HIDKeyboardModifierMappingDst\":30064771113}]}",
                "the mapping is written in the JSON hidutil takes")
 
+// MARK: Claude
+
+let berlin = TimeZone(identifier: "Europe/Berlin")!
+let usageBody = Data(#"{"five_hour":null,"seven_day":{"utilization":55.0,"resets_at":"2026-12-27T21:00:00+00:00"}}"#.utf8)
+let weekly = parseWeeklyUsage(usageBody)
+results.expect(weekly?.usedPercent == 55, "the weekly share used is read from seven_day.utilization")
+results.expect(formatWeeklyLine(weekly, timeZone: berlin) == "45% SUN10PM", "the upper line shows the share left and the reset weekday and hour")
+results.expect(parseWeeklyUsage(Data(#"{"error":"rate limited"}"#.utf8)) == nil, "an answer without seven_day is refused, so the last reading stays")
+results.expect(formatWeeklyLine(nil) == "--% ---", "before the first reading the upper line shows dashes")
+let transcriptTail = """
+    ial line cut by the tail read
+    {"type":"assistant","message":{"usage":{"input_tokens":2,"cache_creation_input_tokens":1793,"cache_read_input_tokens":254436,"output_tokens":1370}}}
+    {"type":"user","message":{"content":"next"}}
+    {"type":"assistant","message":{"model":"<synthetic>","usage":{"input_tokens":0,"output_tokens":0}}}
+    """
+results.expect(contextTokens(fromTranscriptTail: transcriptTail) == 257_601, "context is the last real assistant turn's input, cache and output tokens summed")
+results.expect(contextTokens(fromTranscriptTail: "{\"type\":\"user\"}") == nil, "a tail without an assistant turn gives no count")
+results.expect(formatContextLine(257_601) == "CTX 258K" && formatContextLine(1_234_567) == "CTX 1.2M" && formatContextLine(950) == "CTX 950" && formatContextLine(nil) == "CTX --",
+               "the lower line rounds to K or M and shows dashes when unknown")
+
 print("\(results.checks - results.failures) of \(results.checks) checks passed")
 exit(results.failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE)

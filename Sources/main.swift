@@ -1,5 +1,5 @@
-/// capybar: one menu bar program with four status items, left to right CPU and RAM, network,
-/// ping, microphone (the item created first sits rightmost). It also owns the microphone key
+/// capybar: one menu bar program with five status items, left to right Claude, CPU and RAM,
+/// network, ping, microphone (the item created first sits rightmost). It also owns the microphone key
 /// (remapped to F5 for the session). Installed by install.sh as the launchd agent BUNDLE_IDENTIFIER.
 ///
 /// Arguments: `--version` prints the version; `--remove-key-remaps` takes the key remap out
@@ -38,5 +38,6 @@ MainActor.assumeIsolated {
     startPing()
     startNetwork()
     startSystemLoad()
+    startClaude()
     application.run()
 }

@@ -65,9 +65,9 @@ private func readRamPercent() -> Double? {
     private func refreshInBackground() {
         DispatchQueue.global(qos: .userInitiated).async {
             let usage = readProcessUsage()
-            performOnMain { [weak self] in
-                self?.lastUsage = usage
-                self?.show(usage)
+            performOnMain {
+                self.lastUsage = usage
+                self.show(usage)
             }
         }
     }

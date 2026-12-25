@@ -3,7 +3,7 @@
 <!-- cover: docs/cpu.png -->
 <!-- date: 2026-10-06T02:00:00Z -->
 
-**Four instruments in the macOS menu bar: CPU and memory, network throughput, ping and Wi-Fi, and the microphone.**
+**Five instruments in the macOS menu bar: the Claude allowance, CPU and memory, network throughput, ping and Wi-Fi, and the microphone.**
 
 [![CI](https://img.shields.io/github/actions/workflow/status/illinifellow/capybar/ci.yml?label=CI)](https://github.com/illinifellow/capybar/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-ff905c)](LICENSE)
@@ -12,28 +12,29 @@
 
 ![The Constitution opened: the five processes using the most CPU and the five holding the most memory, each with a cross that ends it at once, the rest folded under More](docs/cpu.png)
 
-The menu bar is never out of sight, yet it is spent on matters consulted twice a day. capybar puts there what a gentleman at work actually glances at: the load on the machine, the traffic, the line and the microphone, each red only when it matters and each naming the culprit upon a click. Nothing else is admitted.
+The menu bar is never out of sight, yet it is spent on matters consulted twice a day. capybar puts there what a gentleman at work actually glances at: what remains of his Claude allowance, the load on the machine, the traffic, the line and the microphone, each red only when it matters and each naming the culprit upon a click. Nothing else is admitted.
 
 ![The Ping opened: Wi-Fi network, channel, signal and noise, addresses, router, DNS, VPN and the last minute's pings](docs/ping.png)
 
 ## Of How the Thing Is Built
 
-One native Swift program with four status items, admitted at login by a launch agent, reading the system directly and redrawing only what changed.
+One native Swift program with five status items, admitted at login by a launch agent, reading the system directly and redrawing only what changed.
 
 *Being a Brief and Respectful Account of Four Instruments of Measurement, Lately Elevated to the macOS Menu Bar, and of Nothing Else Whatever.*
 
 ## I. Of the Establishment, and Why It Exists at All
 
-The menu bar had been given over to persons of no particular breeding: a clock, a battery, icons nobody recalls admitting. Into this company come four practical attendants, the household living in one process, as a respectable household ought. From left to right, the microphone beside the clock:
+The menu bar had been given over to persons of no particular breeding: a clock, a battery, icons nobody recalls admitting. Into this company come five practical attendants, the household living in one process, as a respectable household ought. From left to right, the microphone beside the clock:
 
-1. **The Constitution**: CPU above, memory used below (Activity Monitor's *Memory Used*), each second; red at CPU 85% or memory 90%. A click lists the top five processes by CPU and by memory, grouped by name, the next forty under *More* with its count. Each row's cross force-quits every process of that name, without the interview; it acts on the processes named when pressed, each re-identified first, so a reordering list cannot send the wrong guest to the door. Crosses are greyed for other users' processes and for `loginwindow`, `launchd` and `WindowServer`, whose departure ends the session. The open list refreshes each second from a separate thread.
-2. **The Network**: upload above, download below, every 500 ms, counting physical interfaces (`en*`) only, so a VPN cannot claim traffic twice. A click lists each process's current and total traffic both ways, busiest first, the rest under *More*, fed by `nettop` each second while open; until fresh figures arrive, old rows show with a dash for rates, yesterday's gossip not being passed off as today's.
+1. **The Allowance**: above, the share of the weekly Claude limit still unspent and the weekday and hour it is renewed (`45% SUN10PM`), red at 10% or less; below, the context tokens of the Claude Code session written to last (`CTX 275K`). The allowance is asked of the endpoint Claude Code itself consults, with the token Claude Code keeps in the keychain, once a minute, that being as often as the endpoint will tolerate a caller; a refused answer keeps the last figure. The context is read each second from the end of the newest transcript in `~/.claude/projects`, and only when that file has changed.
+2. **The Constitution**: CPU above, memory used below (Activity Monitor's *Memory Used*), each second; red at CPU 85% or memory 90%. A click lists the top five processes by CPU and by memory, grouped by name, the next forty under *More* with its count. Each row's cross force-quits every process of that name, without the interview; it acts on the processes named when pressed, each re-identified first, so a reordering list cannot send the wrong guest to the door. Crosses are greyed for other users' processes and for `loginwindow`, `launchd` and `WindowServer`, whose departure ends the session. The open list refreshes each second from a separate thread.
+3. **The Network**: upload above, download below, every 500 ms, counting physical interfaces (`en*`) only, so a VPN cannot claim traffic twice. A click lists each process's current and total traffic both ways, busiest first, the rest under *More*, fed by `nettop` each second while open; until fresh figures arrive, old rows show with a dash for rates, yesterday's gossip not being passed off as today's.
 
    ![The Network opened: per process, rates now and totals, busiest first](docs/network.png)
 
-3. **The Ping**: round-trip to `8.8.8.8` above, Wi-Fi quality below (−100 dBm = 0%, −50 dBm or better = 100%), each second, via capybar's own ICMP socket. No reply within a second, or one over 150 ms, turns the ping red, as one raises an eyebrow at a footman late with the tea; quality turns red below 50% or without Wi-Fi. A click lays out the connection: network, channel, band, PHY mode, signal, noise, SNR, transmit rate, security, country; interface, IPv4, IPv6, router, DNS, VPN, public address; the last minute's pings with min, average, max and losses. Clicking any figure copies it (*Copied*). macOS withholds the BSSID from an unbundled program, and capybar says so; the network name comes from `system_profiler` once per network; the public address from `api.ipify.org`, kept five minutes or until the network changes.
+4. **The Ping**: round-trip to `8.8.8.8` above, Wi-Fi quality below (−100 dBm = 0%, −50 dBm or better = 100%), each second, via capybar's own ICMP socket. No reply within a second, or one over 150 ms, turns the ping red, as one raises an eyebrow at a footman late with the tea; quality turns red below 50% or without Wi-Fi. A click lays out the connection: network, channel, band, PHY mode, signal, noise, SNR, transmit rate, security, country; interface, IPv4, IPv6, router, DNS, VPN, public address; the last minute's pings with min, average, max and losses. Clicking any figure copies it (*Copied*). macOS withholds the BSSID from an unbundled program, and capybar says so; the network name comes from `system_profiler` once per network; the public address from `api.ipify.org`, kept five minutes or until the network changes.
 
-4. **The Microphone**: crossed out and red when the default input is muted. Each press of the keyboard's microphone key toggles it, and nothing else may: capybar remaps the key to F5 with `hidutil` (ending macOS's Dictation prompts), catches it, and listens to the device, restoring at once any state another party alters. Each device is governed through one control, its mute switch where settable, else its volume, so the icon never claims a silence it cannot enforce; a muted volume's level is remembered per device and restored, and a device with neither control says so in the tooltip. The microphone is muted at every start, wake and unlock, unless at unlock the key last unmuted it and an application is listening, a call that outlasted a locked screen not being silenced behind its owner's back.
+5. **The Microphone**: crossed out and red when the default input is muted. Each press of the keyboard's microphone key toggles it, and nothing else may: capybar remaps the key to F5 with `hidutil` (ending macOS's Dictation prompts), catches it, and listens to the device, restoring at once any state another party alters. Each device is governed through one control, its mute switch where settable, else its volume, so the icon never claims a silence it cannot enforce; a muted volume's level is remembered per device and restored, and a device with neither control says so in the tooltip. The microphone is muted at every start, wake and unlock, unless at unlock the key last unmuted it and an application is listening, a call that outlasted a locked screen not being silenced behind its owner's back.
 
 ## II. Of Installation, Which Requires No Great Talent
 
@@ -74,7 +75,7 @@ Whatever capybar finds amiss it enters quietly in the unified log: `log show --l
 
 | File                        | Responsibility                                                             |
 | --------------------------- | -------------------------------------------------------------------------- |
-| `Sources/main.swift`        | Start-up, the four items, the command line                                 |
+| `Sources/main.swift`        | Start-up, the five items, the command line                                 |
 | `Sources/shared.swift`      | Quit menu, timers, label colour, two-line inscription, hotkeys             |
 | `Sources/menu.swift`        | Shared rows, sections, crosses and Quit entry; the open-menu refresh timer |
 | `Sources/command.swift`     | Running other programs; the log                                            |
@@ -82,6 +83,7 @@ Whatever capybar finds amiss it enters quietly in the unified log: `log show --l
 | `Sources/ping.swift`        | The ping and Wi-Fi item and its account of the connection                  |
 | `Sources/icmp.swift`        | The echo request and its reply                                             |
 | `Sources/network.swift`     | Interface counters and the upload and download item                        |
+| `Sources/claude.swift`      | The weekly Claude allowance, the session's context and their item          |
 | `Sources/system.swift`      | CPU ticks, memory statistics and their item                                |
 | `Sources/counters.swift`    | Counters that wrap or reset                                                |
 | `Sources/format.swift`      | Rates and sizes                                                            |
