@@ -48,9 +48,13 @@ enum BarPosition: Int, CaseIterable {
         didSet { onImageChange?() }
     }
 
+    /// The status bar button takes every click on the item itself, so the segments draw only and
+    /// the bar routes each press to the segment under it.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
     /// Opens the segment's menu right below the menu bar, the segment highlighted while it is
     /// open; without a menu runs `onPress`.
-    override func mouseDown(with event: NSEvent) {
+    fileprivate func press() {
         guard let segmentMenu else { return onPress?() ?? () }
         layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
         // The window's origin is the menu bar's lower edge; the menu hangs from there.
@@ -61,14 +65,30 @@ enum BarPosition: Int, CaseIterable {
 }
 
 /// The status item and its segments in left-to-right order.
-@MainActor private final class Bar {
+@MainActor private final class Bar: NSObject {
     let item: NSStatusItem
     private var segments: [BarSegment] = []
 
-    init() {
+    override init() {
         Bar.adoptFormerPosition()
         item = NSStatusBar.system.statusItem(withLength: 0)
         item.autosaveName = BAR_AUTOSAVE_NAME
+        super.init()
+        guard let button = item.button else { return }
+        button.target = self
+        button.action = #selector(pressed(_:))
+        button.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        // The pressed segment shows its own highlight; the whole item never lights up.
+        (button.cell as? NSButtonCell)?.highlightsBy = []
+    }
+
+    /// Hands a press on the item to the segment under the pointer; a press between segments goes to the nearest.
+    @objc private func pressed(_ sender: NSStatusBarButton) {
+        guard let event = NSApp.currentEvent else { return }
+        let x = sender.convert(event.locationInWindow, from: nil).x
+        let target = segments.first { $0.frame.minX - SEGMENT_SPACING / 2 <= x && x < $0.frame.maxX + SEGMENT_SPACING / 2 }
+            ?? segments.min { abs($0.frame.midX - x) < abs($1.frame.midX - x) }
+        target?.press()
     }
 
     func add(_ segment: BarSegment) {
