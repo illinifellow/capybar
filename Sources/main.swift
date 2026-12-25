@@ -1,6 +1,6 @@
-/// capybar: one menu bar program with five status items, left to right Claude, CPU and RAM,
-/// network, ping, microphone (the item created first sits rightmost). It also owns the microphone key
-/// (remapped to F5 for the session). Installed by install.sh as the launchd agent BUNDLE_IDENTIFIER.
+/// capybar: one menu bar program with five instruments side by side in one status item, left to
+/// right Claude, CPU and RAM, network, ping, microphone (`Sources/bar.swift` keeps that order).
+/// It also owns the microphone key (remapped to F5 for the session). Installed by install.sh as the launchd agent BUNDLE_IDENTIFIER.
 ///
 /// Arguments: `--version` prints the version; `--remove-key-remaps` takes the key remap out
 /// (uninstall.sh). Each exits.

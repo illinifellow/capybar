@@ -6,7 +6,6 @@ import AppKit
 
 private let NETWORK_REFRESH_SECONDS = 0.5
 private let PHYSICAL_INTERFACE_PREFIX = "en"
-private let NETWORK_AUTOSAVE_NAME = "capybarNetwork"
 private let UPLOAD_ARROW = "↑", DOWNLOAD_ARROW = "↓"
 private let NETWORK_WIDEST_TEXTS = [UPLOAD_ARROW, DOWNLOAD_ARROW].flatMap { arrow in WIDEST_RATE_TEXTS.map { "\(arrow) \($0)" } }
 private let NO_RATE = "—"
@@ -81,11 +80,9 @@ private func readCounters() -> [String: InterfaceCounters] {
 /// Adds the network item to the menu bar and starts measuring; its drop-down lists the
 /// processes moving the most traffic.
 @MainActor func startNetwork() {
-    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    item.autosaveName = NETWORK_AUTOSAVE_NAME
     let menu = NSMenu()
     menu.delegate = networkMenuDelegate
-    item.menu = menu
+    let item = addBarSegment(.network, menu: menu)
     var previous = readCounters()
     var previousTime = Date()
     showTwoLines(on: item, top: "\(UPLOAD_ARROW) \(formatRate(0))", bottom: "\(DOWNLOAD_ARROW) \(formatRate(0))", widest: NETWORK_WIDEST_TEXTS)

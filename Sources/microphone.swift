@@ -20,7 +20,6 @@ private let MICROPHONE_KEY_CODE = UInt32(kVK_F5)
 private let VOLUMES_BEFORE_MUTE_KEY = "microphoneVolumesBeforeMute"
 /// The level an unmute gives an element whose own level before the mute is unknown.
 private let FALLBACK_UNMUTED_VOLUME: Float32 = 0.75
-private let MICROPHONE_AUTOSAVE_NAME = "capybarMicrophone"
 private let MICROPHONE_ICON_SIZE = NSSize(width: 18, height: 18)
 @MainActor private let MICROPHONE_SYMBOL = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
 private let SCREEN_UNLOCKED_NOTIFICATION = NSNotification.Name("com.apple.screenIsUnlocked")
@@ -128,7 +127,7 @@ private enum MicrophoneIcon: Equatable {
 @MainActor private final class MicrophoneGuard {
     /// The state the microphone key last chose.
     var wantedMuted = true
-    private let item: NSStatusItem
+    private let item: BarSegment
     private var device: AudioDeviceID?
     private var control: MicrophoneControl?
     private var watchedAddresses: [AudioObjectPropertyAddress] = []
@@ -138,7 +137,7 @@ private enum MicrophoneIcon: Equatable {
         MainActor.assumeIsolated { self?.enforce() }
     }
 
-    init(item: NSStatusItem) {
+    init(item: BarSegment) {
         self.item = item
         var defaultAddress = address(kAudioHardwarePropertyDefaultInputDevice)
         let status = AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &defaultAddress, .main) { [weak self] _, _ in
@@ -234,10 +233,10 @@ private enum MicrophoneIcon: Equatable {
 
     /// Draws the item when what it shows changed.
     private func show(_ icon: MicrophoneIcon) {
-        guard icon != shownIcon, let button = item.button else { return }
+        guard icon != shownIcon else { return }
         shownIcon = icon
-        button.image = makeMicrophoneImage(muted: icon == .muted)
-        if case .uncontrollable(let name) = icon { button.toolTip = "\(name) offers no mute or volume control" } else { button.toolTip = nil }
+        item.image = makeMicrophoneImage(muted: icon == .muted)
+        if case .uncontrollable(let name) = icon { item.toolTip = "\(name) offers no mute or volume control" } else { item.toolTip = nil }
     }
 }
 
@@ -271,11 +270,7 @@ private func deviceName(_ device: AudioDeviceID) -> String {
 /// Adds the microphone item, mutes the microphone (again on every wake from sleep, and on
 /// unlock unless a call holds it), and registers F5, which toggles it.
 @MainActor func startMicrophone() {
-    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    item.menu = makeQuitMenu()
-    // A fixed autosave name gives the item its own remembered position, kept beside the system
-    // Sound item at the left edge of the Control Center group.
-    item.autosaveName = MICROPHONE_AUTOSAVE_NAME
+    let item = addBarSegment(.microphone, menu: makeQuitMenu())
     let guardian = MicrophoneGuard(item: item)
     microphoneGuard = guardian
     let workspace = NSWorkspace.shared.notificationCenter

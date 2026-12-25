@@ -26,7 +26,6 @@ private let PUBLIC_ADDRESS_RETRY_SECONDS = 30.0
 private let PUBLIC_ADDRESS_UNAVAILABLE = "Unavailable"
 private let TUNNEL_INTERFACE_PREFIXES = ["utun", "ipsec", "ppp", "tun", "tap", "wg"]
 private let SYSTEM_PROFILER_PATH = "/usr/sbin/system_profiler"
-private let PING_AUTOSAVE_NAME = "capybarPing"
 private let PING_WIDEST_TEXTS = ["\(Int(PING_TIMEOUT_SECONDS * 1000)) ms", "— ms", "100%", "—%"]
 private let ASKING = "Asking…"
 private let NOT_AVAILABLE = "—"
@@ -382,7 +381,7 @@ private func pingRows(_ samples: [Double?]) -> [InfoRow] {
 
 @MainActor private var pingSamples: [Double?] = []
 @MainActor private var pingInFlight = false
-@MainActor private var pingItem: NSStatusItem?
+@MainActor private var pingItem: BarSegment?
 
 /// The drop-down: the Wi-Fi link, the network and the recent pings, built when it opens and
 /// refreshed in place every second while open. The values that take a while (the network name
@@ -427,12 +426,9 @@ private func pingRows(_ samples: [Double?]) -> [InfoRow] {
 /// Adds the ping and Wi-Fi signal item to the menu bar and starts measuring; its drop-down
 /// describes the Wi-Fi link, the network and the recent pings.
 @MainActor func startPing() {
-    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    item.autosaveName = PING_AUTOSAVE_NAME
     let menu = NSMenu()
     menu.delegate = pingMenuDelegate
-    item.menu = menu
-    pingItem = item
+    pingItem = addBarSegment(.ping, menu: menu)
     scheduleRepeatingTimer(every: PING_REFRESH_SECONDS) {
         guard !pingInFlight else { return }
         pingInFlight = true

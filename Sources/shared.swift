@@ -53,32 +53,33 @@ func performOnMain(_ block: @escaping @MainActor @Sendable () -> Void) {
 
 @MainActor private var shownTwoLines: [ObjectIdentifier: String] = [:]
 
-/// Shows two stacked lines on a status item, redrawing only when the item can be seen and the
+/// Shows two stacked lines on a bar segment, redrawing only when the item can be seen and the
 /// text, the red state or the menu bar's label colour changed since it was last drawn.
-/// @param item Target item. @param top Upper line. @param topCritical Draws the upper line red.
+/// @param segment Target segment. @param top Upper line. @param topCritical Draws the upper line red.
+/// @param topColor Draws the upper line in this colour instead; nil keeps the red or label colour.
 /// @param bottom Lower line. @param bottomCritical Draws the lower line red.
 /// @param widest Every longest text either line can hold; the image is as wide as the widest of them.
-@MainActor func showTwoLines(on item: NSStatusItem, top: String, topCritical: Bool = false, bottom: String, bottomCritical: Bool = false, widest: [String]) {
-    guard let button = item.button, button.window?.occlusionState.contains(.visible) ?? false else { return }
-    let foreground = labelColor(for: button.effectiveAppearance)
-    let key = "\(top)|\(topCritical)|\(bottom)|\(bottomCritical)|\(foreground)"
-    guard shownTwoLines[ObjectIdentifier(item)] != key else { return }
-    shownTwoLines[ObjectIdentifier(item)] = key
-    button.image = makeTwoLineImage(top: top, topCritical: topCritical, bottom: bottom, bottomCritical: bottomCritical, widest: widest, foreground: foreground)
+@MainActor func showTwoLines(on segment: BarSegment, top: String, topCritical: Bool = false, topColor: NSColor? = nil, bottom: String, bottomCritical: Bool = false, widest: [String]) {
+    guard segment.window?.occlusionState.contains(.visible) ?? false else { return }
+    let foreground = labelColor(for: segment.effectiveAppearance)
+    let key = "\(top)|\(topCritical)|\(String(describing: topColor))|\(bottom)|\(bottomCritical)|\(foreground)"
+    guard shownTwoLines[ObjectIdentifier(segment)] != key else { return }
+    shownTwoLines[ObjectIdentifier(segment)] = key
+    segment.image = makeTwoLineImage(top: top, topColor: topColor ?? (topCritical ? .systemRed : foreground), bottom: bottom, bottomCritical: bottomCritical, widest: widest, foreground: foreground)
 }
 
 /// Renders two stacked lines, TWO_LINE_HEIGHT high, as wide as the widest candidate so the item
 /// never changes width.
-/// @param top Upper line. @param topCritical Draws the upper line red.
+/// @param top Upper line. @param topColor Its colour.
 /// @param bottom Lower line. @param bottomCritical Draws the lower line red.
 /// @param widest Every longest text either line can hold. @param foreground Normal text colour.
 /// @returns A non-template NSImage.
-@MainActor private func makeTwoLineImage(top: String, topCritical: Bool, bottom: String, bottomCritical: Bool, widest: [String], foreground: NSColor) -> NSImage {
-    func line(_ text: String, critical: Bool) -> NSAttributedString {
-        NSAttributedString(string: text, attributes: [.font: TWO_LINE_FONT, .foregroundColor: critical ? NSColor.systemRed : foreground])
+@MainActor private func makeTwoLineImage(top: String, topColor: NSColor, bottom: String, bottomCritical: Bool, widest: [String], foreground: NSColor) -> NSImage {
+    func line(_ text: String, color: NSColor) -> NSAttributedString {
+        NSAttributedString(string: text, attributes: [.font: TWO_LINE_FONT, .foregroundColor: color])
     }
-    let width = ceil(widest.map { line($0, critical: false).size().width }.max() ?? 0)
-    let topLine = line(top, critical: topCritical), bottomLine = line(bottom, critical: bottomCritical)
+    let width = ceil(widest.map { line($0, color: foreground).size().width }.max() ?? 0)
+    let topLine = line(top, color: topColor), bottomLine = line(bottom, color: bottomCritical ? .systemRed : foreground)
     return NSImage(size: NSSize(width: width, height: TWO_LINE_HEIGHT), flipped: false) { _ in
         topLine.draw(at: NSPoint(x: 0, y: TOP_LINE_BASELINE))
         bottomLine.draw(at: NSPoint(x: 0, y: BOTTOM_LINE_BASELINE))

@@ -8,7 +8,6 @@ private let CPU_CRITICAL_PERCENT = 85.0
 private let RAM_CRITICAL_PERCENT = 90.0
 /// CPU below this share is not worth a row.
 private let CPU_ROW_MINIMUM_PERCENT = 0.1
-private let SYSTEM_AUTOSAVE_NAME = "capybarSystem"
 private let SYSTEM_WIDEST_TEXTS = ["CPU 100%", "RAM 100%"]
 
 /// Reads cumulative CPU ticks across all cores. @returns The ticks; nil when the kernel call fails.
@@ -85,11 +84,9 @@ private func readRamPercent() -> Double? {
 /// Adds the CPU and RAM item to the menu bar and starts measuring; its drop-down lists the
 /// heaviest processes.
 @MainActor func startSystemLoad() {
-    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    item.autosaveName = SYSTEM_AUTOSAVE_NAME
     let menu = NSMenu()
     menu.delegate = systemMenuDelegate
-    item.menu = menu
+    let item = addBarSegment(.system, menu: menu)
     var previousTicks = readCpuTicks()
     var cpu = 0.0
     scheduleRepeatingTimer(every: SYSTEM_REFRESH_SECONDS) {

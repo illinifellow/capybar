@@ -1,7 +1,7 @@
-/// Claude item: the share of the weekly Claude limit left, with the day and hour it resets,
-/// above ("45% SUN10PM"); the context tokens of the Claude Code session written to last below
-/// ("CTX 184K"). The weekly figure comes from the usage endpoint Claude Code itself reads, with
-/// the token Claude Code keeps in the keychain, once a minute (the endpoint refuses frequent
+/// Claude item: the share of the weekly Claude limit left above ("45%"), coloured from red at
+/// 0% to green at 100%; the context tokens of the Claude Code session written to last below
+/// ("184K"). The weekly figure comes from the usage endpoint Claude Code itself reads, with the
+/// token Claude Code keeps in the keychain, once a minute (the endpoint refuses frequent
 /// polling); the context figure from the newest session transcript, every second.
 import AppKit
 
@@ -12,53 +12,31 @@ private let CLAUDE_KEYCHAIN_SERVICE = "Claude Code-credentials"
 private let CLAUDE_PROJECTS_PATH = NSHomeDirectory() + "/.claude/projects"
 /// Bytes read from the end of a transcript; the last assistant turn lies well within them.
 private let CLAUDE_TRANSCRIPT_TAIL_BYTES: UInt64 = 512 * 1024
-/// The weekly limit left at or below this share is drawn in red.
-private let CLAUDE_WEEK_CRITICAL_PERCENT_LEFT = 10.0
-private let CLAUDE_AUTOSAVE_NAME = "capybarClaude"
-private let CLAUDE_WIDEST_TEXTS = ["100% WED12AM", "CTX 999K"]
+/// Hue of a full allowance (green); an empty one is hue 0 (red), the shares between in between.
+private let CLAUDE_FULL_HUE: CGFloat = 120.0 / 360
+private let CLAUDE_COLOR_SATURATION: CGFloat = 0.8
+private let CLAUDE_COLOR_BRIGHTNESS: CGFloat = 0.9
+private let CLAUDE_WIDEST_TEXTS = ["100%", "999K", "9.9M"]
 
-/// The weekly limit as the usage endpoint reports it.
-struct WeeklyUsage: Equatable, Sendable {
-    /// Percent of the weekly limit used, 0...100.
-    var usedPercent: Double
-    /// When the weekly window starts anew; nil when the endpoint gives no time.
-    var resetsAt: Date?
-}
-
-/// Reads the weekly limit from the usage endpoint's answer (`seven_day.utilization`, `seven_day.resets_at`).
-/// @param data The response body. @returns The weekly usage; nil when the body holds no `seven_day.utilization`.
-func parseWeeklyUsage(_ data: Data) -> WeeklyUsage? {
+/// Reads the share of the weekly limit used from the usage endpoint's answer (`seven_day.utilization`).
+/// @param data The response body. @returns Percent used, 0...100; nil when the body holds no `seven_day.utilization`.
+func parseWeeklyUsedPercent(_ data: Data) -> Double? {
     guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let week = root["seven_day"] as? [String: Any],
-          let used = (week["utilization"] as? NSNumber)?.doubleValue else { return nil }
-    return WeeklyUsage(usedPercent: used, resetsAt: (week["resets_at"] as? String).flatMap(parseIsoDate))
+          let week = root["seven_day"] as? [String: Any] else { return nil }
+    return (week["utilization"] as? NSNumber)?.doubleValue
 }
 
-/// Parses an ISO 8601 time with or without fractional seconds.
-/// @param text The time, e.g. "2026-12-27T21:00:00+00:00". @returns The date; nil when it does not parse.
-private func parseIsoDate(_ text: String) -> Date? {
-    let formatter = ISO8601DateFormatter()
-    if let date = formatter.date(from: text) { return date }
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return formatter.date(from: text)
+/// The share of the weekly limit left, whole percent, never below 0.
+/// @param usedPercent Percent used; nil before the first reading. @returns "45%", "--%" when unknown.
+func formatWeeklyLeft(_ usedPercent: Double?) -> String {
+    guard let usedPercent else { return "--%" }
+    return "\(max(Int((100 - usedPercent).rounded()), 0))%"
 }
 
-/// Formats the reset time as weekday and hour, "SUN10PM".
-/// @param date The reset time. @param timeZone Zone the hour is told in. @returns The short text.
-func formatResetTime(_ date: Date, timeZone: TimeZone = .current) -> String {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.timeZone = timeZone
-    formatter.dateFormat = "EEEha"
-    return formatter.string(from: date).uppercased()
-}
-
-/// The upper line: the weekly limit left and when it resets.
-/// @param usage The last reading; nil before the first one. @returns "45% SUN10PM", dashes for what is unknown.
-func formatWeeklyLine(_ usage: WeeklyUsage?, timeZone: TimeZone = .current) -> String {
-    guard let usage else { return "--% ---" }
-    let left = Int((100 - usage.usedPercent).rounded())
-    return "\(max(left, 0))% \(usage.resetsAt.map { formatResetTime($0, timeZone: timeZone) } ?? "---")"
+/// The hue for the share left: 0 (red) at 0%, CLAUDE_FULL_HUE (green) at 100%, linear between.
+/// @param usedPercent Percent used. @returns The hue, 0...1 of the colour circle.
+func weeklyLeftHue(_ usedPercent: Double) -> CGFloat {
+    CLAUDE_FULL_HUE * CGFloat(min(max(100 - usedPercent, 0), 100) / 100)
 }
 
 /// The context of the last assistant turn in a transcript's tail: its input, cache creation,
@@ -77,13 +55,13 @@ func contextTokens(fromTranscriptTail text: String) -> Int? {
     return nil
 }
 
-/// The lower line: context tokens as "CTX 184K", "CTX 1.2M", "CTX 950"; "CTX --" when unknown.
+/// The lower line: context tokens as "184K", "1.2M", "950"; "--" when unknown.
 /// @param tokens The count or nil. @returns The text.
 func formatContextLine(_ tokens: Int?) -> String {
-    guard let tokens else { return "CTX --" }
-    if tokens >= 999_500 { return String(format: "CTX %.1fM", Double(tokens) / 1_000_000) }
-    if tokens >= 1000 { return "CTX \(Int((Double(tokens) / 1000).rounded()))K" }
-    return "CTX \(tokens)"
+    guard let tokens else { return "--" }
+    if tokens >= 999_500 { return String(format: "%.1fM", Double(tokens) / 1_000_000) }
+    if tokens >= 1000 { return "\(Int((Double(tokens) / 1000).rounded()))K" }
+    return "\(tokens)"
 }
 
 /// The most recently written session transcript: a `.jsonl` directly inside a project folder
@@ -128,13 +106,13 @@ private func readClaudeToken() -> String? {
 /// The item's state: the last weekly reading and context count, each refreshed on its own clock.
 /// It lives as long as capybar, so its closures hold it strongly.
 @MainActor private final class ClaudeItem {
-    private let item: NSStatusItem
-    private var weekly: WeeklyUsage?
+    private let item: BarSegment
+    private var weeklyUsed: Double?
     private var context: Int?
     private var lastTranscript: (path: String, modified: Date)?
     private let readQueue = DispatchQueue(label: "\(BUNDLE_IDENTIFIER).claude")
 
-    init(_ item: NSStatusItem) { self.item = item }
+    init(_ item: BarSegment) { self.item = item }
 
     func start() {
         scheduleRepeatingTimer(every: CLAUDE_CONTEXT_REFRESH_SECONDS) { [weak self] in self?.refreshContext() }.fire()
@@ -168,12 +146,12 @@ private func readClaudeToken() -> String? {
             request.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
             URLSession.shared.dataTask(with: request) { data, response, error in
                 let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-                guard status == 200, let data, let usage = parseWeeklyUsage(data) else {
+                guard status == 200, let data, let used = parseWeeklyUsedPercent(data) else {
                     logFailureOnce(key: "claude usage \(status)", "Claude usage request failed: status \(status) \(error?.localizedDescription ?? "")")
                     return
                 }
                 performOnMain {
-                    self.weekly = usage
+                    self.weeklyUsed = used
                     self.draw()
                 }
             }.resume()
@@ -182,18 +160,16 @@ private func readClaudeToken() -> String? {
     }
 
     private func draw() {
-        let critical = weekly.map { 100 - $0.usedPercent <= CLAUDE_WEEK_CRITICAL_PERCENT_LEFT } ?? false
-        showTwoLines(on: item, top: formatWeeklyLine(weekly), topCritical: critical, bottom: formatContextLine(context), widest: CLAUDE_WIDEST_TEXTS)
+        let color = weeklyUsed.map { NSColor(hue: weeklyLeftHue($0), saturation: CLAUDE_COLOR_SATURATION, brightness: CLAUDE_COLOR_BRIGHTNESS, alpha: 1) }
+        showTwoLines(on: item, top: formatWeeklyLeft(weeklyUsed), topColor: color, bottom: formatContextLine(context), widest: CLAUDE_WIDEST_TEXTS)
     }
 }
 
 @MainActor private var claudeItem: ClaudeItem?
 
-/// Adds the Claude item to the menu bar and starts both readings; its menu holds only Quit.
+/// Adds the Claude segment to the bar and starts both readings; its menu holds only Quit.
 @MainActor func startClaude() {
-    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    item.autosaveName = CLAUDE_AUTOSAVE_NAME
-    item.menu = makeQuitMenu()
+    let item = addBarSegment(.claude, menu: makeQuitMenu())
     let claude = ClaudeItem(item)
     claudeItem = claude
     claude.start()
