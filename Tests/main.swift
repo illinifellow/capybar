@@ -197,7 +197,8 @@ let usageBody = Data(#"""
      "seven_day_breakdown":{"window_started_at":"2026-12-20T21:00:00.123+00:00","rows":[{"display_name":"Claude Code","percent_of_limit":55},{"display_name":"Chats","percent_of_limit":0}]}}
     """#.utf8)
 let limits = parseClaudeLimits(usageBody)
-results.expect(formatWeeklyLeft(limits?.weekUsed) == "45%", "the upper line shows the share of the weekly limit left, from the precise figure")
+results.expect(formatWeeklyLeft(limits?.weekUsed) == "45.2%", "the upper line shows the share of the weekly limit left, unrounded, from the precise figure")
+results.expect(formatWeeklyLeft(55.3) == "44.7%" && formatWeeklyLeft(55) == "45%", "a whole share prints without a decimal, float noise is dropped")
 results.expect(limits?.scoped == [NamedShare(name: "Fable", percent: 5.6)] && limits?.breakdown.map(\.name) == ["Claude Code", "Chats"],
                "scoped weekly limits and where the week went are read")
 let limitRows = claudeLimitRows(limits, timeZone: berlin)

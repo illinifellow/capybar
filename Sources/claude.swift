@@ -21,7 +21,7 @@ private let CLAUDE_TRANSCRIPT_TAIL_BYTES: UInt64 = 512 * 1024
 private let CLAUDE_FULL_HUE: CGFloat = 120.0 / 360
 private let CLAUDE_COLOR_SATURATION: CGFloat = 0.8
 private let CLAUDE_COLOR_BRIGHTNESS: CGFloat = 0.9
-private let CLAUDE_WIDEST_TEXTS = ["100%", "999K", "9.9M"]
+private let CLAUDE_WIDEST_TEXTS = ["100%", "99.9%", "999K", "9.9M"]
 private let UNKNOWN = "—"
 
 /// One named share of a limit, as the endpoint lists it.
@@ -71,11 +71,11 @@ private func date(_ value: Any?) -> Date? {
     return formatter.date(from: text)
 }
 
-/// The share of the weekly limit left, whole percent, never below 0.
-/// @param usedPercent Percent used; nil before the first reading. @returns "45%", "--%" when unknown.
+/// The share of the weekly limit left, unrounded (one decimal as the usage endpoint gives it), never below 0.
+/// @param usedPercent Percent used; nil before the first reading. @returns "44.8%", "45%" for a whole value, "--%" when unknown.
 func formatWeeklyLeft(_ usedPercent: Double?) -> String {
     guard let usedPercent else { return "--%" }
-    return "\(max(Int((100 - usedPercent).rounded()), 0))%"
+    return formatPercent(max(100 - usedPercent, 0))
 }
 
 /// The hue for the share left: 0 (red) at 0%, CLAUDE_FULL_HUE (green) at 100%, linear between.
@@ -142,8 +142,11 @@ func claudeLimitRows(_ limits: ClaudeLimits?, timeZone: TimeZone = .current) -> 
     return rows
 }
 
-private func formatPercent(_ percent: Double) -> String {
-    percent == percent.rounded() ? "\(Int(percent))%" : String(format: "%.1f%%", percent)
+/// A usage percent with its decimal: one decimal, none for a whole value.
+/// @param percent The percent; float noise below a tenth (100 - 55.3) is dropped. @returns "44.8%", "45%".
+func formatPercent(_ percent: Double) -> String {
+    let tenths = (percent * 10).rounded()
+    return tenths.truncatingRemainder(dividingBy: 10) == 0 ? "\(Int(tenths / 10))%" : String(format: "%.1f%%", tenths / 10)
 }
 
 /// A time for a menu row: "Sun 27 Dec, 22:00".
