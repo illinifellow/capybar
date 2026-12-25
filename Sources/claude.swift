@@ -12,6 +12,10 @@ private let CLAUDE_CONTEXT_REFRESH_SECONDS = 1.0
 private let CLAUDE_USAGE_REFRESH_SECONDS = 60.0
 /// The least time between two usage requests when the menu opens.
 private let CLAUDE_USAGE_MIN_SECONDS = 10.0
+/// The usage answer Claude Code's status line keeps; younger than CLAUDE_USAGE_REFRESH_SECONDS it is read instead of asking again.
+private let CLAUDE_STATUS_LINE_CACHE_PATH = NSHomeDirectory() + "/.claude/cache/usage.json"
+/// UserDefaults key of the last usage answer, shown at once after a restart and while the endpoint refuses.
+private let CLAUDE_LAST_USAGE_KEY = "claudeLastUsage"
 private let CLAUDE_USAGE_URL = URL(string: "https://api.anthropic.com/api/oauth/usage")!
 private let CLAUDE_KEYCHAIN_SERVICE = "Claude Code-credentials"
 private let CLAUDE_PROJECTS_PATH = NSHomeDirectory() + "/.claude/projects"
@@ -387,6 +391,14 @@ private func readOtherAgentRows() -> [InfoRow] {
     }
 }
 
+/// The status line's usage answer when it was written within CLAUDE_USAGE_REFRESH_SECONDS.
+/// @returns The body; nil when it is missing or older.
+private func freshStatusLineUsage() -> Data? {
+    guard let modified = (try? FileManager.default.attributesOfItem(atPath: CLAUDE_STATUS_LINE_CACHE_PATH))?[.modificationDate] as? Date,
+          Date().timeIntervalSince(modified) < CLAUDE_USAGE_REFRESH_SECONDS else { return nil }
+    return FileManager.default.contents(atPath: CLAUDE_STATUS_LINE_CACHE_PATH)
+}
+
 /// Reads `oauthAccount` from `~/.claude.json`. @returns The object; nil when the file or the key is missing.
 private func readClaudeAccount() -> [String: Any]? {
     guard let data = FileManager.default.contents(atPath: NSHomeDirectory() + "/.claude.json"),
@@ -429,6 +441,8 @@ private struct ClaudeMenuState: @unchecked Sendable {
 
     func start(on item: BarSegment) {
         self.item = item
+        // The last answer of an earlier run, else the status line's copy however old: an old figure beats a dash.
+        limits = (UserDefaults.standard.data(forKey: CLAUDE_LAST_USAGE_KEY) ?? FileManager.default.contents(atPath: CLAUDE_STATUS_LINE_CACHE_PATH)).flatMap(parseClaudeLimits)
         scheduleRepeatingTimer(every: CLAUDE_CONTEXT_REFRESH_SECONDS) { self.refreshContext() }.fire()
         scheduleRepeatingTimer(every: CLAUDE_USAGE_REFRESH_SECONDS) { self.refreshLimits() }.fire()
     }
@@ -486,10 +500,14 @@ private struct ClaudeMenuState: @unchecked Sendable {
         }
     }
 
-    /// Asks the usage endpoint for the limits; a failed answer keeps the last reading.
+    /// Takes the limits from the status line's fresh cache, else asks the usage endpoint; a
+    /// refused answer (429 when asked too often) keeps the last reading.
     private func refreshLimits() {
         limitsAskedAt = Date()
         readQueue.async {
+            if let cached = freshStatusLineUsage(), let limits = parseClaudeLimits(cached) {
+                return performOnMain { self.accept(limits, body: cached) }
+            }
             guard let token = readClaudeToken() else {
                 logFailureOnce(key: "claude token", "Claude Code token not found in the keychain item \(CLAUDE_KEYCHAIN_SERVICE)")
                 return
@@ -503,13 +521,17 @@ private struct ClaudeMenuState: @unchecked Sendable {
                     logFailureOnce(key: "claude usage \(status)", "Claude usage request failed: status \(status) \(error?.localizedDescription ?? "")")
                     return
                 }
-                performOnMain {
-                    self.limits = limits
-                    self.limitSection?.update(claudeLimitRows(limits))
-                    self.draw()
-                }
+                performOnMain { self.accept(limits, body: data) }
             }.resume()
         }
+        draw()
+    }
+
+    /// Shows a new reading and keeps its answer for the next start.
+    private func accept(_ limits: ClaudeLimits, body: Data) {
+        self.limits = limits
+        UserDefaults.standard.set(body, forKey: CLAUDE_LAST_USAGE_KEY)
+        limitSection?.update(claudeLimitRows(limits))
         draw()
     }
 
